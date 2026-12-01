@@ -88,5 +88,5 @@ Between steps 2 and 3, the host's Pi is newer than the running daemon requires:
 | Assumption | Checked by |
 |---|---|
 | The browser build imports files from deep inside the pinned packages' `dist/` (`src/web/client/shims/pi-coding-agent.ts`, `pi-ai.ts`, `vfs.ts`). | `npm run build` fails when a file moved. Test: `test/web-browser/bundle.test.ts` runs the bundle in Chromium and WebKit. |
-| `src/web/client/shims/` replaces parts of Pi for the browser: `pi-config.ts` and `parseSkillBlock` copy Pi code (their comments name the version they copy). | Manual: compare each with the new Pi. Test: `npm run test:mobile` shows a slot on the phone. |
+| `src/web/client/shims/` replaces parts of Pi for the browser: `pi-config.ts` and `parseSkillBlock` copy Pi code (their comments name the version they copy). `path.ts` gives `path.win32` a value because Pi's `utils/shell.js` calls it when it loads. | Manual: compare each with the new Pi. Test: `test/web-browser/bundle.test.ts` fails when a module throws while it loads; `npm run test:mobile` shows a slot on the phone. |
 | `src/web/server/browser-config.ts` sends Pi's built-in theme files to the phone. | Test: `test/web-server/config-route.test.ts`. |

@@ -4,7 +4,7 @@ import type { DaemonMethod, MethodResult, RequestArgs } from './methods.js';
  * raw RPC replies and the authoritative Pi history remain unchanged. */
 /** 2: every slot runs Pi's own interface (attach); the RPC slot methods are gone. */
 export const PROTOCOL_VERSION = 2;
-export const PI_VERSION = "1.5.2";
+export const PI_VERSION = "1.7.0";
 /**
  * A client that sends `hello` with `heartbeat: true` to a daemon that has this capability
  * promises to send something at least every HEARTBEAT_INTERVAL_MS. The daemon closes such a
