@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { copyToClipboard, getSelectListTheme, type Theme } from '@earendil-works/pi-coding-agent';
-import { getCellDimensions, ProcessTerminal, type Terminal } from '@earendil-works/pi-tui';
+import { getCellDimensions, ProcessTerminal, type Terminal, type TerminalColors, type TerminalColorScheme } from '@earendil-works/pi-tui';
 import { PiScreen } from './pi-screen.js';
 import { ForwardedProgramStatus } from './program-status.js';
 import { toKittyInput } from './kitty-keys.js';
@@ -129,6 +129,31 @@ export async function runTerminalSession(connection: RemoteConnection, slot: Slo
       return `${errorText(error).replace(/\.$/, '')}. ${copied ? 'The attach command is on the clipboard.' : `Attach with: ${command}`}`;
     }
   };
+  /**
+   * Follow the terminal's light/dark switches (DEC mode 2031) while attached: read its colors
+   * again, redraw the local parts with the matching theme, and send Pi the new colors. When
+   * the appearance changed, the daemon tells Pi the way a terminal does, and Pi switches too.
+   */
+  const followColorScheme = (loadTheme: (colors: TerminalColors, scheme?: TerminalColorScheme) => Promise<Theme>) => {
+    let latest = 0;
+    const unsubscribe = client.tui.onTerminalColorSchemeChange(scheme => {
+      const change = ++latest;
+      void (async () => {
+        const reported: TerminalColors = await client.tui.queryTerminalColors({ timeoutMs: 300 }).catch(() => ({}));
+        if (change !== latest) return; // A newer switch reads the colors again.
+        // A terminal that does not answer keeps the colors it reported before.
+        const colors = { foreground: reported.foreground ?? local.answers.foreground, background: reported.background ?? local.answers.background, palette: reported.palette ?? local.answers.palette };
+        local.answers = { ...local.answers, ...colors };
+        try { local.theme = await loadTheme(colors, scheme); } catch (error) { notify(`Theme unavailable: ${errorText(error)}`); }
+        if (change !== latest) return;
+        client.tui.invalidate();
+        client.tui.requestRender(true);
+        await connection.request('resize', { slotId, columns: terminal.columns, rows: terminal.rows, answers: local.answers });
+      })().catch(() => {});
+    });
+    client.tui.setTerminalColorSchemeNotifications(true);
+    return () => { unsubscribe(); client.tui.setTerminalColorSchemeNotifications(false); };
+  };
   const notify = (message: string) => {
     client.setBanner(message);
     clearTimeout(notice);
@@ -168,7 +193,8 @@ export async function runTerminalSession(connection: RemoteConnection, slot: Slo
     const cell = getCellDimensions();
     local.answers = { ...colors, ...(cell ? { cell: { width: cell.widthPx, height: cell.heightPx } } : {}) };
     const setting = options.theme ?? await readPiThemeSetting();
-    local.theme = await loadLocalTheme(setting ? resolveThemeSelection(setting, terminalAppearance(colors)) : undefined);
+    const loadTheme = (colors: TerminalColors, scheme?: TerminalColorScheme) => loadLocalTheme(setting ? resolveThemeSelection(setting, terminalAppearance(colors, scheme)) : undefined);
+    local.theme = await loadTheme(colors);
     const config = await readPresentationConfig(options.presentationConfig, options.presentationPaths);
     local.bell = options.bell ?? config.bell ?? true;
     local.sideSplit = config.sideSplit ?? 'auto';
@@ -176,6 +202,7 @@ export async function runTerminalSession(connection: RemoteConnection, slot: Slo
 
     const attachment = await connection.request('attach', { slotId, columns: terminal.columns, rows: terminal.rows, answers: local.answers });
     apply(attachment);
+    subscriptions.push(followColorScheme(loadTheme));
     subscriptions.push(connection.onEvent((event: RemoteEvent) => {
       if (event.slotId !== slotId || event.seq <= seq) return;
       seq = event.seq;
