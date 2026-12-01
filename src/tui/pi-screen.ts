@@ -61,7 +61,7 @@ interface PendingKey { id: number; data: string; state?: EditorState; setText?: 
 /** Keys that act on Pi's autocomplete dropdown while it is open. */
 const DROPDOWN_KEYS = ['tui.select.up', 'tui.select.down', 'tui.select.cancel', 'tui.select.confirm', 'tui.input.tab'] as const;
 
-/** Copy of Pi's fullscreen layout (createChatViewport, Pi 1.0.4 to 1.5.2). */
+/** Copy of Pi's fullscreen layout (createChatViewport, Pi 1.0.4 to 1.7.0). */
 function chatViewport(sections: Component[], theme?: () => Theme | undefined, banner?: Component): { root: Component; transcript: ScrollView } {
   const [document, pendingMessages, status, widgetsAbove, editor, widgetsBelow, footer] = sections;
   const style = (color: 'scrollbarTrack' | 'scrollbarThumb') => (text: string) => theme?.()?.fg(color, text) ?? text;
@@ -130,7 +130,7 @@ class EditorSlot implements Component, Focusable {
     if (this.client.editor) this.client.editor.focused = value;
   }
 
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const editor = this.client.editor;
     if (!editor || !this.client.editorLocal) return this.remote.render(width);
     const local = editor.render(width);
@@ -261,7 +261,7 @@ class Banner implements Component {
   invalidate(): void {}
 }
 
-/** The options Pi's own fullscreen renderer uses (createInteractiveTui, Pi 1.5.2). */
+/** The options Pi's own fullscreen renderer uses (createInteractiveTui, Pi 1.7.0). */
 function rendererOptions(theme: () => Theme | undefined): TuiAltScreenOptions {
   const searchMatch = (text: string) => {
     const t = theme();

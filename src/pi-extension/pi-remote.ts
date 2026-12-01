@@ -90,8 +90,8 @@ class Bridge {
   private tui?: TUI;
   private editor?: ObservedEditor;
   private editorContainer?: Container;
-  private latest = new Map<Component, string[]>();
-  private sent: (string[] | undefined)[] = [];
+  private latest = new Map<Component, readonly string[]>();
+  private sent: (readonly string[] | undefined)[] = [];
   /** The next frame starts from empty sections. */
   private reset = true;
   private sentLayout?: 'known' | 'unknown';

@@ -17,7 +17,7 @@ const aiDist = dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-ai'
 const replacements: Record<string, string> = {
   fs: join(shims, 'fs.ts'), 'fs/promises': join(shims, 'fs-promises.ts'), os: join(shims, 'os.ts'),
   url: join(shims, 'url.ts'), crypto: join(shims, 'crypto.ts'), module: join(shims, 'module.ts'), util: join(shims, 'util.ts'),
-  path: require.resolve('path-browserify'), events: require.resolve('events/'), buffer: require.resolve('buffer/'),
+  path: join(shims, 'path.ts'), events: require.resolve('events/'), buffer: require.resolve('buffer/'),
   perf_hooks: join(shims, 'perf-hooks.ts'),
 };
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
