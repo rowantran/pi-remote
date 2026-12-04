@@ -7,7 +7,7 @@ import { isProgramStatusReply } from '@earendil-works/pi-tui/dist/program-status
 import { PiScreen, STATUS_KEY } from '../../src/tui/pi-screen.js';
 import { ForwardedProgramStatus } from '../../src/tui/program-status.js';
 import { answerQueries } from '../../src/daemon/pi-terminal.js';
-import { decodeBarrier, decodeClick, PROGRAM_STATUS_CLEAR, type PiExtensionMessage, type EditorState } from '../../src/protocol/pi-extension.js';
+import { decodeBarrier, decodeClick, decodeEditorTextRequest, decodeSetText, PROGRAM_STATUS_CLEAR, type PiExtensionMessage, type EditorState } from '../../src/protocol/pi-extension.js';
 
 class FakeTerminal implements Terminal {
   columns = 80; rows = 24; kittyProtocolActive = true;
@@ -29,7 +29,7 @@ function setup(options: ConstructorParameters<typeof PiScreen>[2] = {}) {
     send: data => { writes.push(data); sent.push(...data.split(/(?<=\x1b\\)/)); }, resize() {},
   }, options);
   const receive = (message: PiExtensionMessage) => client.receive(message);
-  receive({ type: 'editorInstalled', editor: 'default', bindings: { ...bindings, 'app.model.select': 'ctrl+l' } });
+  receive({ type: 'editorInstalled', editor: 'default', bindings: { ...bindings, 'app.model.select': 'ctrl+l', 'app.editor.external': 'ctrl+g' } });
   receive({ type: 'frame', width: 80, layout: 'known', reset: true, editorFocused: true, dropdownRows: 0, hardwareCursor: false, sections: {
     0: { start: 0, remove: 0, insert: ['transcript'] },
     4: { start: 0, remove: 0, insert: ['── pi border ──', '', '──'] },
@@ -155,6 +155,49 @@ test('while Pi shows its dropdown, dropdown keys wait for Pi and its rows are sh
   const lines = client.tui.render(80).join('\n');
   assert.match(lines, /→ model/);
   assert.match(lines, /── pi border ──/, "Pi's top border replaces the local one");
+});
+
+test("Ctrl+G opens Pi's editor text with large pastes filled in, not the local copy's paste marker", async () => {
+  const opened: string[] = [];
+  let finishEditing!: (text: string) => void;
+  const { client, receive, sent, text } = setup({ editExternally: current => { opened.push(current); return new Promise(resolve => { finishEditing = resolve; }); } });
+  const dictation = 'word '.repeat(250);
+  for (const key of '/skill:concise-output ') client.input(key);
+  client.input(`\x1b[200~${dictation}\x1b[201~`);
+  assert.match(text(), /^\/skill:concise-output \[paste #1 \d+ chars\]$/, 'the local copy shows a marker, as Pi does');
+  client.input('\x07'); // Ctrl+G
+  await flush();
+  const request = sent.map(decodeEditorTextRequest).find(id => id !== undefined);
+  assert.ok(request, 'the client asks Pi for its editor text, after the keys before it');
+  assert.equal(opened.length, 0, 'the editor waits for Pi');
+  client.input('x');
+  await flush();
+  assert.ok(!sent.includes('x'), 'keys typed before the editor opens are dropped');
+  receive({ type: 'editorText', request: `${request.split(':')[0]}:999`, text: 'another request' });
+  receive({ type: 'editorText', request, text: `/skill:concise-output ${dictation}` });
+  await flush();
+  assert.deepEqual(opened, [`/skill:concise-output ${dictation}`]);
+  finishEditing(`/skill:concise-output edited ${dictation}`);
+  await new Promise(resolve => setTimeout(resolve, 0)); await flush();
+  assert.equal(sent.map(decodeSetText).find(value => value !== undefined), `/skill:concise-output edited ${dictation}`, 'Pi gets the full text, not a marker');
+  assert.equal(text(), `/skill:concise-output edited ${dictation}`);
+});
+
+test('Ctrl+G reports when Pi does not send its editor text, and leaves the prompt unchanged', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const notices: string[] = [];
+  let opened = false;
+  const { client, sent, text } = setup({ editExternally: async current => { opened = true; return current; }, notify: message => notices.push(message) });
+  client.input('a');
+  client.input('\x07');
+  await flush();
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.equal(opened, false);
+  assert.match(notices[0] ?? '', /did not send the editor text/);
+  assert.ok(!sent.some(data => decodeSetText(data) !== undefined), 'no text replaces the prompt');
+  client.input('b');
+  assert.equal(text(), 'ab', 'typing works again');
 });
 
 test('pickers get raw keys and Pi rendering', async () => {

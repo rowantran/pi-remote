@@ -485,8 +485,9 @@ export class Supervisor {
 
   /** Apply a Pi extension message to the slot, then pass it to the slot's clients. */
   private extensionMessage(slot: Slot, message: PiExtensionMessage): void {
-    // A clipboard write and a pi-remote command belong to the client that acted last.
-    if ((message.type === 'terminal' && message.kind === 'clipboard') || message.type === 'clientAction') {
+    // A clipboard write, a pi-remote command and the editor text for Ctrl+G belong to the client
+    // that acted last. Editor text goes to no other client and is not kept for clients that attach.
+    if ((message.type === 'terminal' && message.kind === 'clipboard') || message.type === 'clientAction' || message.type === 'editorText') {
       this.sendToOwner(slot, message);
       return;
     }

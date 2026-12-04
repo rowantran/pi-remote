@@ -14,7 +14,7 @@ import { Supervisor } from '../../src/daemon/supervisor.js';
 import { ScreenState } from '../../src/protocol/screen.js';
 import { readJsonl, writeJsonl } from '../../src/protocol/jsonl.js';
 import { socketPath } from '../../src/protocol/paths.js';
-import { EDITOR_SECTION, encodeBarrier, encodeClick, encodeSetText, type PiExtensionMessage } from '../../src/protocol/pi-extension.js';
+import { EDITOR_SECTION, encodeBarrier, encodeClick, encodeEditorTextRequest, encodeSetText, type PiExtensionMessage } from '../../src/protocol/pi-extension.js';
 import { PI_VERSION, PROTOCOL_VERSION, type RecordValue, type SlotInfo } from '../../src/protocol/types.js';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -251,6 +251,28 @@ test('when /tree puts the chosen prompt in the editor, the Pi extension reports 
   await first.request('input', { slotId: created.id, data: '\r' });
   await first.until(() => first.text().includes('Navigated to selected point'), 'the navigation');
   await first.until(() => editorText() === 'GOLDEN_SECOND_USER', 'the chosen prompt in the reported editor state');
+});
+
+test("an editor-text request gets Pi's editor text with large pastes filled in, and only the client that asked gets it", { timeout: 120_000 }, async t => {
+  const { created, first, connect } = await setup(t);
+  await first.attach(created.id);
+  const frame = () => first.screen.snapshot().find(message => message.type === 'frame') as Extract<PiExtensionMessage, { type: 'frame' }> | undefined;
+  await first.until(() => frame()?.editorFocused, 'the focused editor');
+  const other = await connect();
+  await other.attach(created.id);
+  const answers = (client: typeof first) => client.events.flatMap(event => event.type === 'screen' && event.message.type === 'editorText' ? [event.message] : []);
+  const pasted = 'dictated words '.repeat(100);
+  await first.request('input', { slotId: created.id, data: `/skill:example \x1b[200~${pasted}\x1b[201~` + encodeBarrier('test:1') });
+  await first.until(() => first.events.some(event => event.type === 'screen' && event.message.type === 'editor' && event.message.barrier === 'test:1'
+    && /^\/skill:example \[paste #1 \d+ chars\]$/.test(event.message.state.text)), 'the paste marker in the editor');
+  await first.request('input', { slotId: created.id, data: encodeEditorTextRequest('test:2') });
+  const [answer] = await first.until(() => answers(first).length > 0 && answers(first), 'the editor text');
+  assert.deepEqual(answer, { type: 'editorText', request: 'test:2', text: `/skill:example ${pasted}` });
+  await first.request('input', { slotId: created.id, data: encodeBarrier('test:3') });
+  await first.until(() => first.events.some(event => event.type === 'screen' && event.message.type === 'editor' && event.message.barrier === 'test:3'), 'a later barrier');
+  await other.until(() => other.events.some(event => event.type === 'screen' && event.message.type === 'editor' && event.message.barrier === 'test:3'), 'the barrier in the other client');
+  assert.deepEqual(answers(other), [], 'the other client does not get the text');
+  assert.ok(!(await other.attach(created.id)).messages.some((message: PiExtensionMessage) => message.type === 'editorText'), 'a client that attaches later does not get it');
 });
 
 test('a click on a hidden thinking block in the transcript shows it, as in Pi', { timeout: 120_000 }, async t => {

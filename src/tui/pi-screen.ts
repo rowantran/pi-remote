@@ -5,7 +5,7 @@ import {
   type TuiMouseEventResult, truncateToWidth, visibleWidth, VStack, type KeybindingDefinitions,
 } from '@earendil-works/pi-tui';
 import {
-  applyDiff, EDITOR_SECTION, encodeBarrier, encodeClick, encodeSetText, SECTION_COUNT, sameEditorState,
+  applyDiff, EDITOR_SECTION, encodeBarrier, encodeClick, encodeEditorTextRequest, encodeSetText, SECTION_COUNT, sameEditorState,
   type PiExtensionMessage, type EditorState,
 } from '../protocol/pi-extension.js';
 
@@ -149,6 +149,9 @@ class EditorSlot implements Component, Focusable {
   invalidate(): void { this.remote.invalidate(); this.client.editor?.invalidate(); }
 }
 
+/** How long Ctrl+G waits for Pi's editor text before it gives up. */
+const EDITOR_TEXT_TIMEOUT_MS = 5000;
+
 /** Opens and closes the status panel. Free in Pi; terminals without the kitty keyboard protocol send it as Ctrl+-. */
 export const STATUS_KEY = 'ctrl+/';
 
@@ -209,7 +212,10 @@ export interface PiScreenOptions {
   onOpenSlot?: (request: { requestId: string; slotId: string; slotNumber?: number }) => void;
   /** Output Pi wrote for a real terminal: bell, title, notification, progress, clipboard, program status. */
   onTerminalOutput?: (data: string, kind: Extract<PiExtensionMessage, { type: 'terminal' }>['kind']) => void;
-  /** Pi's external-editor key: edit `text` locally and return the result. */
+  /**
+   * Pi's external-editor key: edit `text` locally and return the result, as Pi's own external
+   * editor returns it (without a byte order mark or one final line break).
+   */
   editExternally?: (text: string) => Promise<string>;
   /** Pi's clipboard-paste key: read the local clipboard and return text to insert. */
   pasteClipboard?: () => Promise<string | undefined>;
@@ -311,6 +317,11 @@ export class PiScreen {
   private readonly transcript: ScrollView;
   /** The last editor text Pi reported, for Ctrl+D when the editor is not local. */
   private remoteText = '';
+  /** Editor-text requests waiting for Pi's answer, by request ID. */
+  private textRequests = new Map<string, (text: string) => void>();
+  private textRequestCount = 0;
+  /** True from Ctrl+G until the external editor closes. Keys are dropped meanwhile. */
+  private editingExternally = false;
 
   constructor(readonly terminal: Terminal, private readonly link: PiScreenLink, private readonly options: PiScreenOptions = {}) {
     setKeybindings(this.keybindings);
@@ -380,6 +391,7 @@ export class PiScreen {
       case 'editorInstalled': this.installEditor(message.editor, message.bindings); break;
       case 'frame': this.applyFrame(message); break;
       case 'editor': this.remoteText = message.state.text; this.confirm(message.barrier, message.state); break;
+      case 'editorText': this.textRequests.get(message.request)?.(message.text); break;
       case 'clientAction':
         if (message.action === 'detach') this.options.onDetach?.();
         else if (message.action === 'status') { if (!this.statusPanel) this.toggleStatus(); }
@@ -402,6 +414,8 @@ export class PiScreen {
 
   input(data: string): void {
     if (data === '\x1c') { this.options.onQuit?.(); return; }
+    // Keys typed before the external editor opens would change the text it replaces.
+    if (this.editingExternally) return;
     if (this.options.status && matchesKey(data, STATUS_KEY)) { this.toggleStatus(); return; }
     const editor = this.editor;
     const editing = this.layout === 'known' && this.editorFocused;
@@ -437,13 +451,36 @@ export class PiScreen {
 
   private encode(data: string): string { return this.options.encodeKey?.(data) ?? data; }
 
+  /**
+   * Pi's external-editor key, with the editor on this machine. As Pi does, open the editor text
+   * with large pastes filled in, then replace the editor text with the result. Only Pi has the
+   * pasted text: its editor shows a large paste as a marker, and replacing the text with the
+   * marker would send the marker to the model instead of the paste.
+   */
   private async editExternally(): Promise<void> {
-    const current = this.editor && this.editorLocal ? this.editor.getText() : this.remoteText;
-    let text: string;
-    try { text = await this.options.editExternally!(current); }
-    catch (error) { this.options.notify?.(error instanceof Error ? error.message : String(error)); return; }
-    this.tui.requestRender(true);
-    this.replaceEditorText(text.replace(/\n$/, ''));
+    if (this.editingExternally) return;
+    this.editingExternally = true;
+    try {
+      const current = await this.requestEditorText();
+      const text = await this.options.editExternally!(current);
+      this.tui.requestRender(true);
+      this.replaceEditorText(text);
+    } catch (error) { this.options.notify?.(error instanceof Error ? error.message : String(error)); }
+    finally { this.editingExternally = false; }
+  }
+
+  /** Pi's editor text with large pastes filled in, after every key sent before this call. */
+  private requestEditorText(): Promise<string> {
+    const id = `${this.tag}:${++this.textRequestCount}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.textRequests.delete(id);
+        // A slot started by an older pi-remote release ignores the request.
+        reject(new Error('Pi did not send the editor text; the prompt is unchanged. An older pi-remote on the host cannot send it.'));
+      }, EDITOR_TEXT_TIMEOUT_MS);
+      this.textRequests.set(id, text => { clearTimeout(timer); this.textRequests.delete(id); resolve(text); });
+      this.send(encodeEditorTextRequest(id));
+    });
   }
 
   /** Replace the text in Pi's editor, in order with keys, and show it locally at once. */
