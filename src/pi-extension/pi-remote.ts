@@ -20,7 +20,7 @@ import { createConnection, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { appendFileSync } from 'node:fs';
 import {
-  decodeBarrier, decodeClick, decodeSetText, diffLines, EDITOR_SECTION, PI_EXTENSION_SOCKET_ENV, SECTION_COUNT, sameEditorState,
+  decodeBarrier, decodeClick, decodeEditorTextRequest, decodeSetText, diffLines, EDITOR_SECTION, PI_EXTENSION_SOCKET_ENV, SECTION_COUNT, sameEditorState,
   type PiExtensionMessage, type ControlMessage, type EditorState, type LineDiff, type TranscriptClick,
 } from '../protocol/pi-extension.js';
 import { PI_REMOTE_API_EVENT, type PiRemoteApi } from '../protocol/extension-api.js';
@@ -70,6 +70,7 @@ type Container = Component & { children?: Component[] };
 /** Editor methods beyond Pi's EditorComponent interface. Pi's Editor and CustomEditor have them. */
 type ObservedEditor = EditorComponent & {
   getCursor?(): { line: number; col: number };
+  getExpandedText?(): string;
   getPaddingX?(): number;
   getAutocompleteMaxVisible?(): number;
   isShowingAutocomplete?(): boolean;
@@ -155,6 +156,13 @@ class Bridge {
     if (text !== undefined) {
       this.editor?.setText(text);
       this.quiescent = false;
+      return { consume: true };
+    }
+    const request = decodeEditorTextRequest(data);
+    if (request !== undefined) {
+      // What Pi's own external-editor key (Ctrl+G) opens: the text with large pastes filled in.
+      const editor = this.editor;
+      if (editor) this.channel.send({ type: 'editorText', request, text: editor.getExpandedText?.() ?? editor.getText() });
       return { consume: true };
     }
     const click = decodeClick(data);

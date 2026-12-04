@@ -51,7 +51,7 @@ export class ScreenState {
         if (message.kind === 'title') this.title = message;
         else if (message.kind === 'status') this.status = isProgramStatusClear(message.data) ? undefined : message;
         break;
-      case 'activity': case 'clientAction': case 'createChildSlot': case 'openSlot': break;
+      case 'activity': case 'clientAction': case 'editorText': case 'createChildSlot': case 'openSlot': break;
     }
   }
 

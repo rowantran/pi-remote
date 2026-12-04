@@ -64,7 +64,7 @@ Inside a slot, every key and slash command is Pi's own, with these additions:
 | Ctrl+/, `/status` | Status panel: host, latency, daemon, slot, Pi session and file, editor and layout state. |
 | Ctrl+\ | Close the client immediately. |
 | Pi's `/quit` | Stop Pi. Prints `Stopped slot NUMBER / UUID. Resume it with: pi-remote resume NUMBER`. |
-| Pi's external-editor key (Ctrl+G) | Edit the prompt in your **local** `$VISUAL`/`$EDITOR`. |
+| Pi's external-editor key (Ctrl+G) | Edit the prompt in your **local** editor: Pi's `externalEditor` setting on this machine, then `$VISUAL`, then `$EDITOR`. As in Pi, large pastes appear in full. |
 | Pi's paste key (Ctrl+V) | Paste from the **local** clipboard. Images and copied files are uploaded to the remote host, and Pi gets their paths, as with a local Pi. |
 | Ctrl+Z | Does nothing. The daemon drops it before it reaches Pi, from every client. Pi's suspend key cannot work in a slot: no shell resumes Pi, so Pi would stop reading keys until it got SIGCONT by hand. |
 

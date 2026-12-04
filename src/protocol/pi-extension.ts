@@ -57,6 +57,12 @@ export type PiExtensionMessage =
    * `CLIENT:NUMBER`; the state includes every key sent before it, from every client.
    */
   | { type: 'editor'; barrier: string; state: EditorState }
+  /**
+   * The answer to an editor-text request (encodeEditorTextRequest): the editor text with large
+   * pastes filled in, as Pi's getExpandedText() returns it. The host sends it only to the client
+   * that typed last. `request` is the request's `CLIENT:NUMBER`.
+   */
+  | { type: 'editorText'; request: string; text: string }
   /** Editor appearance that Pi sets on the stand-in editor. `border` wraps text as [before, after]. */
   | { type: 'editorChrome'; border: [string, string]; paddingX: number; autocompleteMaxVisible: number }
   | { type: 'history'; text: string }
@@ -124,6 +130,8 @@ export function isProgramStatusClear(data: string): boolean {
 /** APC (application program command) escape sequences pass through Pi's input parser as one unit. */
 const BARRIER_PREFIX = '\x1b_pi-remote:barrier:';
 const APC_END = '\x1b\\';
+/** Request and barrier IDs are `CLIENT:NUMBER`. */
+const isRequestId = (id: string) => /^[A-Za-z0-9_-]{1,64}:\d{1,15}$/.test(id);
 
 /** `id` is `CLIENT:NUMBER`. Each client picks its own CLIENT tag, so reports name their keys. */
 export function encodeBarrier(id: string): string { return `${BARRIER_PREFIX}${id}${APC_END}`; }
@@ -131,7 +139,23 @@ export function encodeBarrier(id: string): string { return `${BARRIER_PREFIX}${i
 export function decodeBarrier(data: string): string | undefined {
   if (!data.startsWith(BARRIER_PREFIX) || !data.endsWith(APC_END)) return undefined;
   const id = data.slice(BARRIER_PREFIX.length, -APC_END.length);
-  return /^[A-Za-z0-9_-]{1,64}:\d{1,15}$/.test(id) ? id : undefined;
+  return isRequestId(id) ? id : undefined;
+}
+
+const EDITOR_TEXT_PREFIX = '\x1b_pi-remote:editor-text:';
+
+/**
+ * Ask Pi for its editor text with large pastes filled in, in order with keys. Pi's editor shows
+ * a large paste as a marker such as `[paste #1 1226 chars]` and keeps the pasted text apart. The
+ * client's local copy of the editor loses that text whenever it takes Pi's state, so the client
+ * asks Pi. Pi answers with an `editorText` message.
+ */
+export function encodeEditorTextRequest(id: string): string { return `${EDITOR_TEXT_PREFIX}${id}${APC_END}`; }
+
+export function decodeEditorTextRequest(data: string): string | undefined {
+  if (!data.startsWith(EDITOR_TEXT_PREFIX) || !data.endsWith(APC_END)) return undefined;
+  const id = data.slice(EDITOR_TEXT_PREFIX.length, -APC_END.length);
+  return isRequestId(id) ? id : undefined;
 }
 
 const SET_TEXT_PREFIX = '\x1b_pi-remote:set-text:';

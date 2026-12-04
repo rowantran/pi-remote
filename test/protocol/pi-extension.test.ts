@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyDiff, decodeBarrier, decodeClick, diffLines, encodeBarrier, encodeClick } from '../../src/protocol/pi-extension.js';
+import { applyDiff, decodeBarrier, decodeClick, decodeEditorTextRequest, diffLines, encodeBarrier, encodeClick, encodeEditorTextRequest } from '../../src/protocol/pi-extension.js';
 
 test('line diffs reproduce the new lines for random edits', () => {
   for (let i = 0; i < 5000; i++) {
@@ -22,6 +22,13 @@ test('barriers round-trip and ignore other input', () => {
   assert.equal(decodeBarrier(encodeBarrier('bad tag:1')), undefined);
   assert.equal(decodeBarrier('a'), undefined);
   assert.equal(decodeBarrier('\x1b_other\x1b\\'), undefined);
+});
+
+test('editor-text requests round-trip and are not barriers', () => {
+  assert.equal(decodeEditorTextRequest(encodeEditorTextRequest('c1:7')), 'c1:7');
+  assert.equal(decodeEditorTextRequest(encodeEditorTextRequest('bad tag:1')), undefined);
+  assert.equal(decodeEditorTextRequest(encodeBarrier('c1:7')), undefined);
+  assert.equal(decodeBarrier(encodeEditorTextRequest('c1:7')), undefined);
 });
 
 test('transcript clicks round-trip, with any line text, and ignore malformed input', () => {

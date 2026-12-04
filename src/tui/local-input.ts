@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { readAttachment, imageMimeType } from '../protocol/attachments.js';
 import { MAX_IMAGE_BYTES, type Attachment } from '../protocol/files.js';
 import { shellQuote } from '../protocol/shell.js';
+import { defaultAgentDir } from './local-theme.js';
 
 /** Invoked only by an explicit local paste action. Never reads the clipboard on startup. */
 export async function readLocalClipboard(clipboard: NativeClipboard | undefined = getNativeClipboard()): Promise<{attachments:Attachment[];text?:string}> {
@@ -36,10 +37,27 @@ export async function readLocalClipboard(clipboard: NativeClipboard | undefined 
   throw new Error('No supported clipboard image/files/text. Use /attach LOCAL_PATH.');
 }
 
-/** Uses the user's own local editor command; remote strings never become shell code. */
-export async function editLocally(text: string, command = process.env.VISUAL ?? process.env.EDITOR ?? 'nano'): Promise<string> {
+/**
+ * The external editor command Pi would use on this machine (Pi's getExternalEditorCommand):
+ * Pi's `externalEditor` setting, then $VISUAL, then $EDITOR, then nano.
+ */
+export async function localEditorCommand(agentDir = defaultAgentDir(), env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  let configured: unknown;
+  try { configured = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))?.externalEditor; }
+  catch { /* No readable settings: use the environment. */ }
+  if (typeof configured === 'string' && configured.trim()) return configured;
+  return env.VISUAL || env.EDITOR || 'nano';
+}
+
+/**
+ * Edits `text` in the user's own local editor command, like Pi's external editor: the file is
+ * prompt.md, and the result has no byte order mark and no final line break. Remote strings
+ * never become shell code.
+ */
+export async function editLocally(text: string, command?: string): Promise<string> {
+  command ??= await localEditorCommand();
   const directory = await mkdtemp(join(tmpdir(),'pi-remote-editor-'));
-  const path = join(directory,'prompt.txt');
+  const path = join(directory,'prompt.md');
   try {
     await writeFile(path,text,{mode:0o600});
     await new Promise<void>((resolve,reject)=>{
@@ -47,6 +65,6 @@ export async function editLocally(text: string, command = process.env.VISUAL ?? 
       child.once('error',reject);
       child.once('exit',code=>code===0?resolve():reject(new Error(`External editor exited ${code}; original draft retained`)));
     });
-    return await readFile(path,'utf8');
+    return (await readFile(path,'utf8')).replace(/^\uFEFF/,'').replace(/\n$/,'');
   } finally {await rm(directory,{recursive:true,force:true});}
 }

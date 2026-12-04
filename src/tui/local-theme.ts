@@ -18,7 +18,8 @@ export function createPresentationTheme(): Theme {
 const BACKGROUNDS = new Set('selectedBg searchMatchBg userMessageBg customMessageBg toolPendingBg toolSuccessBg toolErrorBg'.split(' '));
 const OPTIONAL: Record<string, string> = { scrollbarTrack: 'muted', scrollbarThumb: 'text', searchMatchText: 'text', searchMatchBg: 'selectedBg', thinkingMax: 'thinkingXhigh' };
 
-const defaultAgentDir = () => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi/agent');
+/** Pi's agent directory on this machine. */
+export const defaultAgentDir = () => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi/agent');
 
 function relativeLuminance({ r, g, b }: RgbColor): number {
   const linear = (channel: number) => { const value = channel / 255; return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; };
